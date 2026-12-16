@@ -1,0 +1,50 @@
+name: Audit L4S kernel compatibility APIs
+on:
+  push:
+    branches: [master]
+    paths:
+      - '.github/workflows/kalios-compat-audit.yml'
+      - 'kalios/config/l4s-sources.tsv'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Fetch pinned kernel source only
+        run: |
+          set -Eeuo pipefail
+          read -r dest url commit < <(awk -F '\t' '$1=="kernel-4.9" {print $1, $2, $3}' kalios/config/l4s-sources.tsv)
+          [[ "$commit" =~ ^[0-9a-f]{40}$ && "$url" == https://gitlab.com/l4t-community/kernel/* ]]
+          mkdir -p "$RUNNER_TEMP/kernel"
+          git -C "$RUNNER_TEMP/kernel" init -q
+          git -C "$RUNNER_TEMP/kernel" fetch --no-tags --depth=1 "$url" "$commit"
+          git -C "$RUNNER_TEMP/kernel" checkout -q --detach FETCH_HEAD
+          [[ "$(git -C "$RUNNER_TEMP/kernel" rev-parse HEAD)" == "$commit" ]]
+      - name: Inventory modern userspace APIs
+        run: |
+          set -Eeuo pipefail
+          mkdir -p kalios/api-audit
+          cd "$RUNNER_TEMP/kernel"
+          git rev-parse HEAD > "$GITHUB_WORKSPACE/kalios/api-audit/commit.txt"
+          {
+            echo "Syscall definitions:"
+            grep -nE '__NR_(clone3|pidfd_open|pidfd_send_signal|pidfd_getfd|fsopen|fsconfig|fsmount|move_mount|open_tree|mount_setattr|close_range|openat2|statx|futex_waitv|rseq)' include/uapi/asm-generic/unistd.h || true
+            echo "Systemd mount and statx interfaces:"
+            git grep -nE 'STATX_MNT_ID|STATX_ATTR_MOUNT_ROOT|MS_NOSYMFOLLOW|CLONE_INTO_CGROUP|NS_DELEGATE|nsdelegate|GRND_INSECURE|LOOP_CONFIGURE|memory_recursiveprot' -- include/uapi fs/stat.c fs/namespace.c fs/namei.c fs/proc kernel/cgroup kernel/fork.c drivers/block/loop.c | head -n 120 || true
+            echo "Actual syscall implementations:"
+            git grep -nE 'SYSCALL_DEFINE[0-6]\((clone3|pidfd_open|pidfd_send_signal|fsopen|fsconfig|fsmount|move_mount|open_tree|close_range|statx|openat2|mount_setattr|rseq)' -- fs kernel mm | head -n 120 || true
+            echo "Source presence only; hardware execution and semantics still need validation."
+          } > "$GITHUB_WORKSPACE/kalios/api-audit/interfaces.txt"
+          cat "$GITHUB_WORKSPACE/kalios/api-audit/interfaces.txt"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: l4s-modern-api-source-audit
+          path: kalios/api-audit/*.txt
+          retention-days: 7
+          if-no-files-found: error
