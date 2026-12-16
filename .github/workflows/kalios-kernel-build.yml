@@ -26,12 +26,27 @@ jobs:
       - name: Install kernel build tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu build-essential bc bison flex libssl-dev libelf-dev python3 python3-pip device-tree-compiler u-boot-tools kmod xz-utils cpio rsync swig libncurses-dev lzop
+          sudo apt-get install -y --no-install-recommends ccache gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu build-essential bc bison flex libssl-dev libelf-dev python3 python3-pip device-tree-compiler u-boot-tools kmod xz-utils cpio rsync swig libncurses-dev lzop
+      - name: Restore compiler cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.cache/ccache
+          key: l4s-gcc11-${{ hashFiles('kalios/config/l4s-sources.tsv') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            l4s-gcc11-${{ hashFiles('kalios/config/l4s-sources.tsv') }}-
       - name: Compile Mariko L4S kernel and device trees
         env:
           JOBS: '4'
           CROSS_COMPILE: aarch64-linux-gnu-
-        run: bash kalios/scripts/build-l4s-kernel.sh kalios/dist/l4s-source-lock.tsv
+        run: |
+          ccache --max-size=1G
+          bash kalios/scripts/build-l4s-kernel.sh kalios/dist/l4s-source-lock.tsv
+      - name: Save reusable compiler cache
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.cache/ccache
+          key: l4s-gcc11-${{ hashFiles('kalios/config/l4s-sources.tsv') }}-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Verify kernel artifact checksums
         run: |
           for artifact in kalios/dist/kalios-l4s-kernel.*; do

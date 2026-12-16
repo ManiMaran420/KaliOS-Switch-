@@ -60,17 +60,63 @@ print("Initialized Tegra clock driver register_write buffer")
 PYFIX
 git diff -- drivers/clk/tegra/clk-dfll.c > "$out/tegra-dfll-gcc11.patch"
 test -s "$out/tegra-dfll-gcc11.patch"
+# GCC 11 assumes a const void * argument might read the buffer. This helper
+# checks addresses, stack/heap boundaries and allocator metadata instead of
+# reading the buffer contents. The access(none, 1) annotation is the GCC
+# object-size-checking contract and keeps all hardened usercopy checks active.
+# Also explicitly initialize the newly reported NVIDIA BPMP debug buffer.
+python3 - <<'PYFIX'
+from pathlib import Path
+import re
+p = Path("include/linux/thread_info.h")
+s = p.read_text()
+pat = r"(extern\s+void\s+__check_object_size\s*\(const void \*ptr,\s*unsigned long n,\s*bool to_user\))\s*;"
+replacement = r"""\1
+#if defined(__GNUC__) && !defined(__clang__) && __GNUC__ >= 10
+    __attribute__((access(none, 1)))
+#endif
+    ;"""
+s, n = re.subn(pat, replacement, s)
+if n != 1:
+    raise SystemExit("Expected hardened usercopy helper declaration not found")
+p.write_text(s)
+q = Path("../nvidia/drivers/firmware/tegra/fwdebug.c")
+s = q.read_text()
+m = re.search(r"\bbpmp_mrq_write\s*\([^;{}]*\)\s*\{", s)
+if not m:
+    raise SystemExit("Expected BPMP firmware debug write function not found")
+tail = s[m.end():]
+end = re.search(r"^\}", tail, re.M)
+if not end:
+    raise SystemExit("Cannot locate BPMP write function end")
+body = tail[:end.start()]
+body, n = re.subn(r"(char\s+buf\[MSG_DATA_COUNT\s*\*\s*11\s*\+\s*1\s*\+\s*1\])\s*;", r"\1 = { 0 };", body)
+if n != 1:
+    raise SystemExit("Expected exactly one BPMP write buffer")
+q.write_text(s[:m.end()] + body + tail[end.start():])
+print("Annotated hardened usercopy and initialized BPMP firmware debug buffer")
+PYFIX
+git diff -- include/linux/thread_info.h > "$out/hardened-usercopy-gcc11.patch"
+git -C ../nvidia diff -- drivers/firmware/tegra/fwdebug.c > "$out/tegra-fwdebug-gcc11.patch"
+test -s "$out/hardened-usercopy-gcc11.patch"
+test -s "$out/tegra-fwdebug-gcc11.patch"
 gcc_version="$("${CROSS_COMPILE}gcc" --version | head -n1)"
 printf 'Compiler: %s\n' "$gcc_version" | tee "$out/toolchain.txt"
-make tegra_linux_defconfig
+cc="${CROSS_COMPILE}gcc"
+if command -v ccache >/dev/null; then
+  export CCACHE_BASEDIR="$tree" CCACHE_NOHASHDIR=true
+  cc="ccache $cc"
+fi
+kmake() { make CC="$cc" "$@"; }
+kmake tegra_linux_defconfig
 cp .config "$out/kernel.config"
-make -j"$jobs" prepare tegra-dtstree="../hardware/nvidia"
-make -j"$jobs" modules_prepare tegra-dtstree="../hardware/nvidia"
-make -j"$jobs" drivers/clk/tegra/clk-dfll.o tegra-dtstree="../hardware/nvidia"
-make -j"$jobs" zImage tegra-dtstree="../hardware/nvidia"
-make -j"$jobs" dtbs tegra-dtstree="../hardware/nvidia"
-make -j"$jobs" modules tegra-dtstree="../hardware/nvidia"
-release="$(make -s kernelrelease)"
+kmake -j"$jobs" prepare tegra-dtstree="../hardware/nvidia"
+kmake -j"$jobs" modules_prepare tegra-dtstree="../hardware/nvidia"
+kmake -j"$jobs" drivers/clk/tegra/clk-dfll.o tegra-dtstree="../hardware/nvidia"
+kmake -k -j"$jobs" zImage tegra-dtstree="../hardware/nvidia"
+kmake -k -j"$jobs" dtbs tegra-dtstree="../hardware/nvidia"
+kmake -k -j"$jobs" modules tegra-dtstree="../hardware/nvidia"
+release="$(kmake -s kernelrelease)"
 [[ "$release" =~ ^[0-9][A-Za-z0-9._+-]{0,127}$ ]]
 printf '%s\n' "$release" > "$out/kernel-release.txt"
 cp .config "$out/kernel.config"
@@ -83,7 +129,7 @@ python3 "$tree/tools/libufdt/utils/src/mkdtboimg.py" create "$out/nx-plat.dtimg"
   arch/arm64/boot/dts/tegra210b01-fric.dtb --id=0x46524947
 stage="$tree/module-stage"
 mkdir -p "$stage"
-make modules_install INSTALL_MOD_STRIP=1 INSTALL_MOD_PATH="$stage" tegra-dtstree="../hardware/nvidia"
+kmake modules_install INSTALL_MOD_STRIP=1 INSTALL_MOD_PATH="$stage" tegra-dtstree="../hardware/nvidia"
 for name in build source; do
   [[ ! -L "$stage/lib/modules/$release/$name" ]] || rm "$stage/lib/modules/$release/$name"
 done
@@ -99,5 +145,5 @@ tar --numeric-owner --owner=0 --group=0 -C "$stage/lib" -czf "$out/modules.tar.g
   grep -nE '__NR_(clone3|pidfd_open|pidfd_send_signal|fsopen|fsconfig|fsmount|move_mount|close_range|openat2|futex_waitv)' include/uapi/asm-generic/unistd.h || true
 } > "$out/compatibility-evidence.txt"
 printf 'Compiled kernel/DTBs and modules only. Not a Hekate bootable image; matching bootstack and initramfs required.\n' > "$out/STATUS.txt"
-(cd "$out" && sha256sum uImage nx-plat.dtimg modules.tar.gz kernel-release.txt kernel.config source-lock.tsv toolchain.txt tegra-dfll-gcc11.patch compatibility-evidence.txt STATUS.txt > SHA256SUMS)
+(cd "$out" && sha256sum uImage nx-plat.dtimg modules.tar.gz kernel-release.txt kernel.config source-lock.tsv toolchain.txt tegra-dfll-gcc11.patch hardened-usercopy-gcc11.patch tegra-fwdebug-gcc11.patch compatibility-evidence.txt STATUS.txt > SHA256SUMS)
 echo "Kernel artifacts: $out"
