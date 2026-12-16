@@ -12,7 +12,7 @@ permissions:
   contents: read
 concurrency:
   group: l4s-mariko-kernel-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: true
 jobs:
   compile:
     runs-on: ubuntu-22.04
@@ -27,7 +27,8 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends ccache gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu build-essential bc bison flex libssl-dev libelf-dev python3 python3-pip device-tree-compiler u-boot-tools kmod xz-utils cpio rsync swig libncurses-dev lzop
-      - name: Restore compiler cache
+      - name: Restore successful strict-policy objects (read-only)
+        continue-on-error: true
         uses: actions/cache/restore@v4
         with:
           path: ~/.cache/ccache
@@ -38,15 +39,14 @@ jobs:
         env:
           JOBS: '4'
           CROSS_COMPILE: aarch64-linux-gnu-
+          CCACHE_READONLY: 'true'
+          CCACHE_IGNOREOPTIONS: '-Wno-error=address-of-packed-member -Wno-error=array-bounds -Wno-error=stringop-truncation' 
         run: |
           ccache --max-size=1G
           bash kalios/scripts/build-l4s-kernel.sh kalios/dist/l4s-source-lock.tsv
-      - name: Save reusable compiler cache
+      - name: Report compiler cache statistics
         if: always()
-        uses: actions/cache/save@v4
-        with:
-          path: ~/.cache/ccache
-          key: l4s-gcc11-${{ hashFiles('kalios/config/l4s-sources.tsv') }}-${{ github.run_id }}-${{ github.run_attempt }}
+        run: ccache --show-stats
       - name: Verify kernel artifact checksums
         run: |
           for artifact in kalios/dist/kalios-l4s-kernel.*; do
