@@ -24,9 +24,13 @@ while [ "$count" -lt 45 ]; do
         parent=${name%p*}
         [ "$(cat "/sys/class/block/$parent/device/type" 2>/dev/null)" = SD ] || continue
         [ -b "/dev/$name" ] || continue
-        info="$(blkid "/dev/$name" 2>/dev/null)" || continue
-        case "$info" in *' LABEL="SWR-KALI"'*) ;; *) continue ;; esac
-        case "$info" in *' TYPE="ext4"'*) ;; *) continue ;; esac
+        # The ext superblock starts at byte 1024. Read only the magic and
+        # exact 16-byte volume label; do not rely on BusyBox blkid availability.
+        # The actual root is mounted explicitly with the kernel's ext4 driver.
+        magic="$(dd if="/dev/$name" bs=1 skip=1080 count=2 2>/dev/null | od -An -tx1 | tr -d '[:space:]')"
+        [ "$magic" = 53ef ] || continue
+        label="$(dd if="/dev/$name" bs=1 skip=1144 count=16 2>/dev/null | od -An -tx1 | tr -d '[:space:]')"
+        [ "$label" = 5357522d4b414c490000000000000000 ] || continue
         [ -z "$root" ] || fail "duplicate Kali SD labels"
         root="/dev/$name"
     done

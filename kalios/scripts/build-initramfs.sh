@@ -13,6 +13,7 @@ donor="$(realpath -e -- "${3:?PINNED_DONOR_INITRAMFS required}")"
 for cmd in tar readelf cpio gzip mkimage dumpimage; do command -v "$cmd" >/dev/null; done
 tmp="$(mktemp -d)"
 trap 'rm -rf -- "$tmp"' EXIT
+trap 'echo "Initramfs assembly failed at line $LINENO" >&2' ERR
 mkdir -p "$tmp/tree"/{bin,sbin,dev,newroot,proc,sys,tmp,probe,lib/firmware}
 tar -tJf "$rootfs/rootfs.tar.xz" > "$tmp/members"
 mapfile -t bb < <(grep -E '^(\./)?(usr/)?bin/busybox$' "$tmp/members")
@@ -29,8 +30,8 @@ case "$(uname -m)" in
   x86_64) qemu-aarch64-static "$tmp/tree/bin/busybox" --list > "$tmp/applets" ;;
   *) echo 'Unsupported initramfs assembly host' >&2; exit 1 ;;
 esac
-for applet in sh mount umount sleep cat blkid grep uname switch_root; do
-  grep -Fxq "$applet" "$tmp/applets"
+for applet in sh mount umount sleep cat dd od tr grep uname switch_root; do
+  grep -Fxq "$applet" "$tmp/applets" || { echo "Required BusyBox applet missing: $applet" >&2; exit 1; }
   ln -s busybox "$tmp/tree/bin/$applet"
 done
 # Both Tegra X1 and Mariko early XUSB firmware were observed in the pinned
