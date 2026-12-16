@@ -14,6 +14,9 @@ The initial target is a separate microSD ext4 partition, with the original Ninte
 | GitHub Actions rootfs builds | Successful base rootfs builds and donor BSP check |
 | Separate Hekate L4T boot entry | Implemented using documented keys |
 | Switchroot BSP overlay packaging | Experimental; separately compiles L4S kernel and assembles matching modules and initramfs |
+| ARM64 SD-only initramfs | Built and verified in native ARM64 CI |
+| ext4 split Hekate archive packaging | Passed file-only test with reference donor kernel |
+| L4S kernel compile | See current **Compile L4S Mariko kernel** workflow; do not treat an in-progress run as success |
 | Native Kali boot on Mariko | Not yet hardware-tested |
 | Touch, Joy-Con, audio, Wi-Fi, GPU, suspend | Pending hardware validation |
 | NAND/eMMC flashing | Explicitly out of scope |
