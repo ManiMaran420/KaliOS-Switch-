@@ -34,12 +34,39 @@ done < "$lock"
 test -f "$tree/kernel-4.9/Makefile"
 test -f "$tree/tools/libufdt/utils/src/mkdtboimg.py"
 cd "$tree/kernel-4.9"
+# GCC 11 diagnoses the destination of copy_from_user() as potentially
+# uninitialized when hardened usercopy checks its address in register_write().
+# Initialize only the affected local buffer; preserve hardened usercopy,
+# all driver behavior and the compiler's error policy.
+python3 - <<'PYFIX'
+from pathlib import Path
+import re
+p = Path("drivers/clk/tegra/clk-dfll.c")
+s = p.read_text()
+m = re.search(r"\bregister_write\s*\([^;{}]*\)\s*\{", s)
+if not m:
+    raise SystemExit("Expected Tegra register_write function not found")
+tail = s[m.end():]
+end = re.search(r"^\}", tail, re.M)
+if not end:
+    raise SystemExit("Cannot locate register_write function end")
+body = tail[:end.start()]
+old = r"\bchar\s+buf\[80\]\s*;"
+patched, count = re.subn(old, "char buf[80] = { 0 };", body)
+if count != 1:
+    raise SystemExit("Expected exactly one Tegra register_write buffer")
+p.write_text(s[:m.end()] + patched + tail[end.start():])
+print("Initialized Tegra clock driver register_write buffer")
+PYFIX
+git diff -- drivers/clk/tegra/clk-dfll.c > "$out/tegra-dfll-gcc11.patch"
+test -s "$out/tegra-dfll-gcc11.patch"
 gcc_version="$("${CROSS_COMPILE}gcc" --version | head -n1)"
 printf 'Compiler: %s\n' "$gcc_version" | tee "$out/toolchain.txt"
 make tegra_linux_defconfig
 cp .config "$out/kernel.config"
 make -j"$jobs" prepare tegra-dtstree="../hardware/nvidia"
 make -j"$jobs" modules_prepare tegra-dtstree="../hardware/nvidia"
+make -j"$jobs" drivers/clk/tegra/clk-dfll.o tegra-dtstree="../hardware/nvidia"
 make -j"$jobs" zImage tegra-dtstree="../hardware/nvidia"
 make -j"$jobs" dtbs tegra-dtstree="../hardware/nvidia"
 make -j"$jobs" modules tegra-dtstree="../hardware/nvidia"
@@ -72,5 +99,5 @@ tar --numeric-owner --owner=0 --group=0 -C "$stage/lib" -czf "$out/modules.tar.g
   grep -nE '__NR_(clone3|pidfd_open|pidfd_send_signal|fsopen|fsconfig|fsmount|move_mount|close_range|openat2|futex_waitv)' include/uapi/asm-generic/unistd.h || true
 } > "$out/compatibility-evidence.txt"
 printf 'Compiled kernel/DTBs and modules only. Not a Hekate bootable image; matching bootstack and initramfs required.\n' > "$out/STATUS.txt"
-(cd "$out" && sha256sum uImage nx-plat.dtimg modules.tar.gz kernel-release.txt kernel.config source-lock.tsv toolchain.txt compatibility-evidence.txt STATUS.txt > SHA256SUMS)
+(cd "$out" && sha256sum uImage nx-plat.dtimg modules.tar.gz kernel-release.txt kernel.config source-lock.tsv toolchain.txt tegra-dfll-gcc11.patch compatibility-evidence.txt STATUS.txt > SHA256SUMS)
 echo "Kernel artifacts: $out"
