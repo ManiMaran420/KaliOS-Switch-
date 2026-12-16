@@ -11,7 +11,7 @@ mount -t proc proc /proc || fail "proc"
 mount -t sysfs sysfs /sys || fail "sysfs"
 exec </dev/console >/dev/console 2>&1
 echo "KaliOS: kernel $(uname -r); checking unified cgroups."
-mount -t cgroup2 none /probe || fail "kernel cannot mount cgroup v2 (required by modern systemd)"
+mount -t cgroup2 -o nsdelegate none /probe || fail "kernel cannot mount cgroup v2 with nsdelegate (required by modern systemd)"
 echo "Available cgroup v2 controllers: $(cat /probe/cgroup.controllers 2>/dev/null)"
 umount /probe || fail "unmounting cgroup test"
 echo "KaliOS: looking for dedicated SWR-KALI SD partition."

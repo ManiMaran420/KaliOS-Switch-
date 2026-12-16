@@ -23,7 +23,16 @@ readelf -h "$tmp/tree/bin/busybox" > "$tmp/elf"
 grep -Eq 'Machine:.*AArch64' "$tmp/elf"
 readelf -l "$tmp/tree/bin/busybox" > "$tmp/program-headers"
 if grep -q INTERP "$tmp/program-headers"; then echo 'BusyBox must be statically linked' >&2; exit 1; fi
-for applet in sh mount umount sleep cat blkid grep uname switch_root; do ln -s busybox "$tmp/tree/bin/$applet"; done
+# Check that the signed Kali package really supplies all the early applets.
+case "$(uname -m)" in
+  aarch64|arm64) "$tmp/tree/bin/busybox" --list > "$tmp/applets" ;;
+  x86_64) qemu-aarch64-static "$tmp/tree/bin/busybox" --list > "$tmp/applets" ;;
+  *) echo 'Unsupported initramfs assembly host' >&2; exit 1 ;;
+esac
+for applet in sh mount umount sleep cat blkid grep uname switch_root; do
+  grep -Fxq "$applet" "$tmp/applets"
+  ln -s busybox "$tmp/tree/bin/$applet"
+done
 # Both Tegra X1 and Mariko early XUSB firmware were observed in the pinned
 # donor initramfs. Extract by exact member name; never run its init scripts.
 dumpimage -T ramdisk -p 0 -o "$tmp/donor.gz" "$donor"
