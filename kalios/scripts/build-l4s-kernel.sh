@@ -11,7 +11,12 @@ jobs="${JOBS:-$(nproc)}"
 export ARCH=arm64
 export CROSS_COMPILE="${CROSS_COMPILE:-aarch64-linux-gnu-}"
 export KBUILD_BUILD_USER=kalios KBUILD_BUILD_HOST=ci
-export KCFLAGS="-march=armv8-a+simd+crypto+crc -mtune=cortex-a57 --param=l1-cache-line-size=64 --param=l1-cache-size=32 --param=l2-cache-size=2048"
+# Legacy vendor drivers intentionally use packed wire descriptors, fixed-width
+# protocol strings, and old ARM64 atomic/list macros. GCC >= 8 diagnoses these
+# constructs more aggressively than the original L4T GCC7 toolchain.
+# Keep diagnostics visible, but do not promote these three observed classes
+# to errors. All other -Werror diagnostics (including uninitialized) remain.
+export KCFLAGS="-march=armv8-a+simd+crypto+crc -mtune=cortex-a57 --param=l1-cache-line-size=64 --param=l1-cache-size=32 --param=l2-cache-size=2048 -Wno-error=address-of-packed-member -Wno-error=array-bounds -Wno-error=stringop-truncation"
 for cmd in git make "${CROSS_COMPILE}gcc" mkimage python3 depmod; do command -v "$cmd" >/dev/null; done
 mkdir -p "$repo/work" "$repo/dist"
 tree="$(mktemp -d "$repo/work/l4s-kernel.XXXXXXXX")"
@@ -100,6 +105,33 @@ git diff -- include/linux/thread_info.h > "$out/hardened-usercopy-gcc11.patch"
 git -C ../nvidia diff -- drivers/firmware/tegra/fwdebug.c > "$out/tegra-fwdebug-gcc11.patch"
 test -s "$out/hardened-usercopy-gcc11.patch"
 test -s "$out/tegra-fwdebug-gcc11.patch"
+# Initialize the two additional genuinely ambiguous output variables from
+# the exhaustive make -k log. Do not suppress uninitialized diagnostics.
+python3 - <<'PYFIX'
+from pathlib import Path
+import re
+def init_var(path, name, decl, replacement):
+    p = Path(path)
+    s = p.read_text()
+    m = re.search(r"\b" + name + r"\s*\([^;{}]*\)\s*\{", s)
+    if not m:
+        raise SystemExit("Expected function not found: " + name)
+    tail = s[m.end():]
+    end = re.search(r"^\}", tail, re.M)
+    if not end:
+        raise SystemExit("Expected function end not found: " + name)
+    body, count = re.subn(decl, replacement, tail[:end.start()])
+    if count != 1:
+        raise SystemExit("Expected unique variable declaration: " + name)
+    p.write_text(s[:m.end()] + body + tail[end.start():])
+init_var("../nvidia/drivers/firmware/tegra/bpmp_tty.c", "bpmp_tty_write_room", r"\bunsigned char dummy\s*;", "unsigned char dummy = 0;")
+init_var("drivers/usb/storage/transport.c", "usb_stor_bulk_srb", r"\bunsigned int partial\s*;", "unsigned int partial = 0;")
+PYFIX
+git diff -- drivers/usb/storage/transport.c > "$out/usb-storage-gcc11.patch"
+git -C ../nvidia diff -- drivers/firmware/tegra/bpmp_tty.c > "$out/bpmp-tty-gcc11.patch"
+test -s "$out/usb-storage-gcc11.patch"
+test -s "$out/bpmp-tty-gcc11.patch"
+printf '%s\n' "$KCFLAGS" > "$out/compiler-flags.txt"
 gcc_version="$("${CROSS_COMPILE}gcc" --version | head -n1)"
 printf 'Compiler: %s\n' "$gcc_version" | tee "$out/toolchain.txt"
 cc="${CROSS_COMPILE}gcc"
@@ -145,5 +177,5 @@ tar --numeric-owner --owner=0 --group=0 -C "$stage/lib" -czf "$out/modules.tar.g
   grep -nE '__NR_(clone3|pidfd_open|pidfd_send_signal|fsopen|fsconfig|fsmount|move_mount|close_range|openat2|futex_waitv)' include/uapi/asm-generic/unistd.h || true
 } > "$out/compatibility-evidence.txt"
 printf 'Compiled kernel/DTBs and modules only. Not a Hekate bootable image; matching bootstack and initramfs required.\n' > "$out/STATUS.txt"
-(cd "$out" && sha256sum uImage nx-plat.dtimg modules.tar.gz kernel-release.txt kernel.config source-lock.tsv toolchain.txt tegra-dfll-gcc11.patch hardened-usercopy-gcc11.patch tegra-fwdebug-gcc11.patch compatibility-evidence.txt STATUS.txt > SHA256SUMS)
+(cd "$out" && sha256sum uImage nx-plat.dtimg modules.tar.gz kernel-release.txt kernel.config source-lock.tsv toolchain.txt tegra-dfll-gcc11.patch hardened-usercopy-gcc11.patch tegra-fwdebug-gcc11.patch usb-storage-gcc11.patch bpmp-tty-gcc11.patch compiler-flags.txt compatibility-evidence.txt STATUS.txt > SHA256SUMS)
 echo "Kernel artifacts: $out"
