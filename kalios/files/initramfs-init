@@ -1,0 +1,42 @@
+#!/bin/sh
+# KaliOS experimental microSD-only early userspace. Never mount eMMC.
+export PATH=/bin:/sbin
+fail() {
+    echo "KaliOS early boot stopped: $*" >&2
+    echo "Check the dedicated microSD and the SWR-KALI ext4 label. Power off to recover." >&2
+    while :; do sleep 60; done
+}
+mount -t devtmpfs devtmpfs /dev || fail "devtmpfs"
+mount -t proc proc /proc || fail "proc"
+mount -t sysfs sysfs /sys || fail "sysfs"
+exec </dev/console >/dev/console 2>&1
+echo "KaliOS: looking for dedicated SWR-KALI SD partition."
+count=0
+while [ "$count" -lt 45 ]; do
+    root=
+    for item in /sys/class/block/mmcblk*p*; do
+        [ -f "$item/partition" ] || continue
+        name=${item##*/}
+        parent=${name%p*}
+        [ "$(cat "/sys/class/block/$parent/device/type" 2>/dev/null)" = SD ] || continue
+        [ -b "/dev/$name" ] || continue
+        info="$(blkid "/dev/$name" 2>/dev/null)" || continue
+        case "$info" in *' LABEL="SWR-KALI"'*) ;; *) continue ;; esac
+        case "$info" in *' TYPE="ext4"'*) ;; *) continue ;; esac
+        [ -z "$root" ] || fail "duplicate Kali SD labels"
+        root="/dev/$name"
+    done
+    [ -n "$root" ] && break
+    count=$((count + 1))
+    sleep 1
+done
+[ -n "$root" ] || fail "no SD partition found"
+mount -t ext4 -o ro "$root" /newroot || fail "mounting Kali root"
+[ -x /newroot/usr/lib/systemd/systemd ] || fail "missing Kali systemd"
+grep -Eq '^ID="?kali"?$' /newroot/usr/lib/os-release || fail "not a Kali root"
+for m in dev proc sys; do
+    [ -d "/newroot/$m" ] || fail "missing mountpoint $m"
+    mount -o move "/$m" "/newroot/$m" || fail "moving $m"
+done
+echo "KaliOS: handing off to systemd."
+exec switch_root /newroot /sbin/init

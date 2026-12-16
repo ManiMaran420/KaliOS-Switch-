@@ -9,11 +9,11 @@ The initial target is a separate microSD ext4 partition, with the original Ninte
 
 | Component | State |
 | --- | --- |
-| Kali Rolling ARM64 rootfs builder | Implemented; networked build still needs validation |
+| Kali Rolling ARM64 rootfs builder | Built successfully on native ARM64 CI |
 | Minimal and XFCE userspace profiles | Implemented; package availability to be checked by build |
-| GitHub Actions rootfs builds | Defined; not yet run |
+| GitHub Actions rootfs builds | Successful base rootfs builds and donor BSP check |
 | Separate Hekate L4T boot entry | Implemented using documented keys |
-| Switchroot BSP overlay packaging | Experimental; requires reviewed, matching bootstack and kernel modules |
+| Switchroot BSP overlay packaging | Experimental; separately compiles L4S kernel and assembles matching modules and initramfs |
 | Native Kali boot on Mariko | Not yet hardware-tested |
 | Touch, Joy-Con, audio, Wi-Fi, GPU, suspend | Pending hardware validation |
 | NAND/eMMC flashing | Explicitly out of scope |
@@ -61,7 +61,20 @@ sudo bash scripts/pack-bsp.sh dist/kalios-arm64-base-YYYYMMDDTHHMMSSZ inputs/bsp
 
 This generates an **experimental**, checksummed rootfs archive and SD boot files. It does not magically port Ubuntu/Fedora binary packages to Kali, recompile a kernel, or guarantee hardware boot.
 
-## 3. Test on a spare SD card
+## 3. Build the combined experimental Hekate candidate
+
+After the **Compile L4S Mariko kernel** workflow succeeds, **Assemble Hekate experimental candidate** automatically builds the native Kali ARM64 rootfs, SD-only initramfs, and checks the combined ext4 image and archive. It uploads checksums and a report, not donor bootloader/firmware files. The kernel artifact and integration rootfs artifact can be downloaded separately under Actions.
+
+On a supported Linux build host, extract those artifacts into directories and run:
+
+```bash
+sudo bash kalios/scripts/install-deps.sh
+sudo env KALIOS_EXPERIMENTAL_BUILD=1 bash kalios/scripts/build-hekate-candidate.sh /path/to/rootfs-artifact /path/to/kernel-artifact
+```
+
+This fetches the pinned donor inputs and constructs the combined experimental archive as files under `kalios/dist`. The freshly compiled kernel, its DT image and its exact module tree replace the donor equivalents. The custom initramfs accepts only an ext4 microSD partition labelled `SWR-KALI`; eMMC is not selected. No physical device is modified during build. New Kali systemd on the backported 4.9 kernel remains unverified on hardware. Treat this as a lab development image, not a finished release.
+
+## 4. Test on a spare SD card
 
 Read [docs/INSTALL.md](docs/INSTALL.md). A console-only first-boot setup requires a connected physical keyboard; offline user provisioning remains supported. First verify the existing Switchroot Linux installation boots normally on your switch, and back up your SD and original system. Use a separate, empty ext4 partition with label `SWR-KALI`. No `dd`, partitioning or formatting commands are shipped.
 

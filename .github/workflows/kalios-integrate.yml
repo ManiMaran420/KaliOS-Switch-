@@ -1,0 +1,82 @@
+name: Assemble Hekate experimental candidate
+on:
+  workflow_run:
+    workflows: ['Compile L4S Mariko kernel']
+    types: [completed]
+    branches: [master]
+  workflow_dispatch:
+    inputs:
+      kernel_run_id:
+        description: Successful kernel compile workflow run ID from this repository
+        required: true
+        type: string
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: kalios-hekate-integration
+  cancel-in-progress: false
+jobs:
+  assemble:
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 180
+    env:
+      RUN_ID: ${{ github.event.workflow_run.id || inputs.kernel_run_id }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: bash kalios/tests/check.sh
+      - name: Verify the selected kernel workflow and repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [[ "$RUN_ID" =~ ^[0-9]+$ ]]
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID" |
+            jq -e --arg repo "$GITHUB_REPOSITORY" '.conclusion == "success" and .name == "Compile L4S Mariko kernel" and .head_branch == "master" and .head_repository.full_name == $repo'
+      - uses: actions/download-artifact@v4
+        with:
+          name: kalios-l4s-kernel-build
+          path: ${{ runner.temp }}/kernel-build
+          repository: ${{ github.repository }}
+          run-id: ${{ env.RUN_ID }}
+          github-token: ${{ github.token }}
+      - name: Install build tools
+        run: |
+          sudo bash kalios/scripts/install-deps.sh
+          sudo apt-get install -y --no-install-recommends cpio u-boot-tools binutils
+      - name: Build native ARM64 Kali userspace including static BusyBox
+        run: sudo bash kalios/scripts/build-rootfs.sh base
+      - name: Assemble and verify experimental image file
+        run: |
+          set -Eeuo pipefail
+          shopt -s nullglob
+          roots=(kalios/dist/kalios-arm64-base-*)
+          kernels=("$RUNNER_TEMP"/kernel-build/kalios-l4s-kernel.*)
+          [[ "${#roots[@]}" == 1 && "${#kernels[@]}" == 1 ]]
+          sudo env KALIOS_EXPERIMENTAL_BUILD=1 bash kalios/scripts/build-hekate-candidate.sh "${roots[0]}" "${kernels[0]}"
+          images=(kalios/dist/kalios-hekate-EXPERIMENTAL.*)
+          [[ "${#images[@]}" == 1 ]]
+          (cd "${images[0]}" && sha256sum --strict -c SHA256SUMS && 7z t kalios-switch-EXPERIMENTAL.7z)
+          mkdir -p kalios/integration-report
+          cp "${images[0]}"/{SHA256SUMS,INSTALL-WARNING.txt,bsp-source.txt} kalios/integration-report/
+          cp "${roots[0]}"/{packages.tsv,build-info.txt} kalios/integration-report/
+          cp "${kernels[0]}"/{kernel-release.txt,kernel.config,compatibility-evidence.txt,source-lock.tsv} kalios/integration-report/
+          echo "Archive, checksums and ext4 verified. Hardware and systemd boot still untested." > kalios/integration-report/STATUS.txt
+      - name: Upload signed-package Kali userspace (rootfs only)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: kalios-integration-rootfs-ONLY
+          path: kalios/dist/kalios-arm64-base-*/**
+          if-no-files-found: warn
+          retention-days: 7
+      - name: Upload integration report (no third-party bootloader/firmware binaries)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: hekate-integration-report
+          path: kalios/integration-report/
+          if-no-files-found: warn
+          retention-days: 7

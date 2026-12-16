@@ -11,3 +11,4 @@ linux-base
 kmod
 less
 nano
+busybox-static

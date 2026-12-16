@@ -3,7 +3,15 @@ on:
   push:
     branches: [master]
     paths:
-      - 'kalios/**'
+      - 'kalios/config/packages-*.txt'
+      - 'kalios/config/bsp-lock.tsv'
+      - 'kalios/files/kalios-firstboot*'
+      - 'kalios/scripts/build-rootfs.sh'
+      - 'kalios/scripts/install-deps.sh'
+      - 'kalios/scripts/fetch-bsp.sh'
+      - 'kalios/scripts/prepare-upstream-bsp.py'
+      - 'kalios/scripts/validate-bsp.py'
+      - 'kalios/tests/**'
       - '.github/workflows/kalios-build.yml'
   workflow_dispatch:
     inputs:
