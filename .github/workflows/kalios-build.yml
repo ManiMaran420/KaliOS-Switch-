@@ -50,6 +50,7 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y kmod
       - name: Fetch and inventory pinned upstream packages
         run: bash kalios/scripts/fetch-bsp.sh
       - name: Attempt candidate BSP preparation
