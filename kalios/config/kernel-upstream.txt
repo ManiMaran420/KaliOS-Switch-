@@ -1,0 +1,3 @@
+# Reference source for Linux4Switch maintained L4T kernel backports.
+# Source inspection only; resolve and review the exact full SHA before build.
+https://gitlab.com/l4t-community/kernel/l4t-kernel-build-scripts.git

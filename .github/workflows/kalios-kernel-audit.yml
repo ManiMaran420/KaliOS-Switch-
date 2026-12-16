@@ -1,0 +1,35 @@
+name: L4S modern kernel source audit
+on:
+  push:
+    branches: [master]
+    paths:
+      - 'kalios/config/kernel-upstream.txt'
+      - '.github/workflows/kalios-kernel-audit.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch public kernel builder reference without executing it
+        run: |
+          mkdir -p kernel-source-audit
+          upstream="$(grep -v '^#' kalios/config/kernel-upstream.txt | grep -v '^$')"
+          test "$upstream" = 'https://gitlab.com/l4t-community/kernel/l4t-kernel-build-scripts.git'
+          git clone --depth=1 --branch main "$upstream" /tmp/l4s-kernel-builder
+          git -C /tmp/l4s-kernel-builder rev-parse HEAD | tee kernel-source-audit/full-sha.txt
+          git -C /tmp/l4s-kernel-builder ls-files > kernel-source-audit/files.txt
+          for file in build.sh Dockerfile .gitlab-ci.yml; do
+            test ! -f "/tmp/l4s-kernel-builder/$file" || cp "/tmp/l4s-kernel-builder/$file" kernel-source-audit/
+          done
+          grep -nE 'git clone|git fetch|git checkout|gitlab.com|github.com|make |tar ' /tmp/l4s-kernel-builder/build.sh | tee kernel-source-audit/build-references.txt || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: l4s-kernel-source-audit
+          path: kernel-source-audit/
+          if-no-files-found: warn
+          retention-days: 7

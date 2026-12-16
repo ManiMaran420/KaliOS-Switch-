@@ -41,3 +41,16 @@ Reference source:
 - https://github.com/theofficialgman/l4t-debs/blob/main/dists/l4t/noble/binary-arm64/Packages
 - https://gitlab.com/switchroot/bootstack/documentation
 - https://wiki.switchroot.org/wiki/linux/linux-boot-configuration
+
+## Kernel modernization finding (December 2026)
+
+The first CI package inventory confirms the donor kernel headers are `4.9.140-l4t`, and the modules archive is `/opt/switchroot/modules.tar.gz`. Kali's package tracker lists systemd 262.2-1 in Kali Rolling; upstream systemd now documents a 5.10 minimum kernel baseline. A plain 4.9 vendor kernel is therefore not a supported combination.
+
+The Linux4Switch (L4S) project reports a working Fedora 44 / systemd 259 port using a heavily backported 4.9.140 kernel including cgroup v2, clone3, pidfd, and newer mount APIs. This is a credible Mariko-compatible kernel path but not evidence of compatibility with systemd 262. Its build inputs must be audited and pinned, and its matched bootstack/initramfs kept together.
+
+- https://pkg.kali.org/pkg/systemd/news/
+- https://github.com/systemd/systemd/blob/main/README
+- https://azka.li/l4s-switch/
+- https://gitlab.com/l4t-community/kernel/l4t-kernel-build-scripts
+
+A new CI workflow audits the public L4S builder source and records its full revision without executing upstream scripts. The packer now refuses legacy combinations by default. For local, disposable SD development **only**, after explicitly reviewing the missing features, set `KALIOS_ACK_LEGACY_KERNEL=1` for the experimental pack step; this makes an archive, not evidence that it boots. Do not publish a release until the hardware test and modern kernel compatibility checks pass.

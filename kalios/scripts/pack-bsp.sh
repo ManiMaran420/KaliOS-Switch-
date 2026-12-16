@@ -23,6 +23,7 @@ python3 "$repo/scripts/validate-bsp.py" "$bsp"
   sha256sum --strict -c SHA256SUMS
 )
 release="$(cat "$bsp/kernel-release.txt")"
+python3 "$repo/scripts/check-kernel-compat.py" "$release" "$rootfs_artifact/packages.tsv"
 [[ "$release" =~ ^[0-9][A-Za-z0-9._+-]{0,127}$ ]] || { echo 'Invalid kernel release' >&2; exit 1; }
 if [[ ! -f "$bsp/overlay/usr/lib/modules/$release/modules.dep" && ! -f "$bsp/overlay/lib/modules/$release/modules.dep" ]]; then
   echo 'Missing modules.dep for the exact kernel release.' >&2; exit 1
