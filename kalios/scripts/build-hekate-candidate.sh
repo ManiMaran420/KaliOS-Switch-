@@ -13,7 +13,7 @@ trap 'echo "Integration working files: $work" >&2' ERR
 (cd "$kernel" && sha256sum --strict -c SHA256SUMS)
 bash "$repo/scripts/fetch-bsp.sh" "$work/download"
 python3 "$repo/scripts/prepare-upstream-bsp.py" "$work/download" "$work/donor"
-bash "$repo/scripts/build-initramfs.sh" "$rootfs" "$work/initramfs"
+bash "$repo/scripts/build-initramfs.sh" "$rootfs" "$work/initramfs" "$work/donor/bootstack/initramfs"
 python3 "$repo/scripts/assemble-l4s-bsp.py" "$work/donor" "$kernel" "$work/initramfs" "$work/bsp"
 # Local lab opt-in only, not a bypass for release validation.
 before="$(mktemp)"

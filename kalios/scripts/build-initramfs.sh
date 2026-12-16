@@ -1,17 +1,19 @@
 #!/usr/bin/env bash
 # Build the early userspace from a freshly verified Kali ARM64 rootfs artifact.
-# Output is a U-Boot ramdisk containing only static BusyBox and our own init.
+# Output is static BusyBox, our own init and the two required early USB firmware files.
+# Firmware is read from the pinned donor ramdisk; do not redistribute the result.
 set -Eeuo pipefail
 export LC_ALL=C
 repo="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 rootfs="$(realpath -e -- "${1:?ROOTFS_ARTIFACT_DIR required}")"
 output="$(realpath -m -- "${2:?OUTPUT_INITRAMFS required}")"
+donor="$(realpath -e -- "${3:?PINNED_DONOR_INITRAMFS required}")"
 [[ ! -e "$output" ]]
 (cd "$rootfs" && sha256sum --strict -c SHA256SUMS)
-for cmd in tar readelf cpio gzip mkimage; do command -v "$cmd" >/dev/null; done
+for cmd in tar readelf cpio gzip mkimage dumpimage; do command -v "$cmd" >/dev/null; done
 tmp="$(mktemp -d)"
 trap 'rm -rf -- "$tmp"' EXIT
-mkdir -p "$tmp/tree"/{bin,sbin,dev,newroot,proc,sys,tmp}
+mkdir -p "$tmp/tree"/{bin,sbin,dev,newroot,proc,sys,tmp,probe,lib/firmware}
 tar -tJf "$rootfs/rootfs.tar.xz" > "$tmp/members"
 mapfile -t bb < <(grep -E '^(\./)?(usr/)?bin/busybox$' "$tmp/members")
 [[ "${#bb[@]}" == 1 ]] || { echo 'Expected exactly one busybox executable in the rootfs' >&2; exit 1; }
@@ -21,7 +23,17 @@ readelf -h "$tmp/tree/bin/busybox" > "$tmp/elf"
 grep -Eq 'Machine:.*AArch64' "$tmp/elf"
 readelf -l "$tmp/tree/bin/busybox" > "$tmp/program-headers"
 if grep -q INTERP "$tmp/program-headers"; then echo 'BusyBox must be statically linked' >&2; exit 1; fi
-for applet in sh mount sleep cat blkid grep switch_root; do ln -s busybox "$tmp/tree/bin/$applet"; done
+for applet in sh mount umount sleep cat blkid grep uname switch_root; do ln -s busybox "$tmp/tree/bin/$applet"; done
+# Both Tegra X1 and Mariko early XUSB firmware were observed in the pinned
+# donor initramfs. Extract by exact member name; never run its init scripts.
+dumpimage -T ramdisk -p 0 -o "$tmp/donor.gz" "$donor"
+gzip -dc "$tmp/donor.gz" | cpio -it --quiet > "$tmp/donor-members"
+for firmware in tegra21x_xusb_firmware tegra210b01_xusb_firmware; do
+  mapfile -t matches < <(grep -E "^(\./)?lib/firmware/$firmware$" "$tmp/donor-members")
+  [[ "${#matches[@]}" == 1 ]] || { echo "Missing or ambiguous early firmware: $firmware" >&2; exit 1; }
+  gzip -dc "$tmp/donor.gz" | cpio -i --quiet --to-stdout "${matches[0]}" > "$tmp/tree/lib/firmware/$firmware"
+  test -s "$tmp/tree/lib/firmware/$firmware"
+done
 install -m 755 "$repo/files/initramfs-init" "$tmp/tree/init"
 (cd "$tmp/tree" && find . -print0 | sort -z | cpio --null -o -H newc --owner=0:0 --reproducible) | gzip -n -9 > "$tmp/initramfs.gz"
 mkimage -A arm64 -O linux -T ramdisk -C gzip -a 0 -e 0 -n 'KaliOS SD-only initramfs' -d "$tmp/initramfs.gz" "$output"
