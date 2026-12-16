@@ -1,0 +1,48 @@
+name: Compile L4S Mariko kernel
+on:
+  push:
+    branches: [master]
+    paths:
+      - '.github/workflows/kalios-kernel-build.yml'
+      - 'kalios/config/l4s-sources.tsv'
+      - 'kalios/scripts/resolve-kernel-sources.sh'
+      - 'kalios/scripts/build-l4s-kernel.sh'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: l4s-mariko-kernel-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  compile:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Resolve exact source revisions
+        run: bash kalios/scripts/resolve-kernel-sources.sh
+      - name: Install kernel build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu build-essential bc bison flex libssl-dev libelf-dev python3 python3-pip device-tree-compiler u-boot-tools kmod xz-utils cpio rsync swig libncurses-dev lzop
+      - name: Compile Mariko L4S kernel and device trees
+        env:
+          JOBS: '4'
+          CROSS_COMPILE: aarch64-linux-gnu-
+        run: bash kalios/scripts/build-l4s-kernel.sh kalios/dist/l4s-source-lock.tsv
+      - name: Verify kernel artifact checksums
+        run: |
+          for artifact in kalios/dist/kalios-l4s-kernel.*; do
+            (cd "$artifact" && sha256sum --strict -c SHA256SUMS)
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: kalios-l4s-kernel-build
+          path: |
+            kalios/dist/l4s-source-lock.tsv
+            kalios/dist/kalios-l4s-kernel.*/**
+          if-no-files-found: warn
+          retention-days: 7

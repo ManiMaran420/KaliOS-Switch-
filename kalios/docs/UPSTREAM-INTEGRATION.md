@@ -54,3 +54,11 @@ The Linux4Switch (L4S) project reports a working Fedora 44 / systemd 259 port us
 - https://gitlab.com/l4t-community/kernel/l4t-kernel-build-scripts
 
 A new CI workflow audits the public L4S builder source and records its full revision without executing upstream scripts. The packer now refuses legacy combinations by default. For local, disposable SD development **only**, after explicitly reviewing the missing features, set `KALIOS_ACK_LEGACY_KERNEL=1` for the experimental pack step; this makes an archive, not evidence that it boots. Do not publish a release until the hardware test and modern kernel compatibility checks pass.
+
+## Source-based L4S kernel compile
+
+The GitHub runner successfully built the signed Kali ARM64 userspace (Kali Rolling; tested manifest includes systemd 262.2-1 and libc6 2.43-8). The corrected pinned Noble BSP inventory also passed. Those artifacts are not a complete bootable OS.
+
+The next independent pipeline is **Compile L4S Mariko kernel**. It follows the audited L4S builder at revision `d2df54ddaf509ac6116556e89b988260c76755d0` (see https://gitlab.com/l4t-community/kernel/l4t-kernel-build-scripts). The L4S source references are in `config/l4s-sources.tsv`, with branch heads resolved into an exact source lock before compiling. The kernel target is the upstream Tegra Linux defconfig; CPU/GPU clocks are not modified.
+
+Outputs are the kernel uImage, combined DT image (including the T210B01 Mariko revision), matching modules, exact kernel release, build config, source revisions, and checksums. Board firmware is kept separate pending license review. Successful compile still requires a matched initramfs and bootstack, systemd 262 runtime feature validation and real hardware boot. It does not justify releasing a known-good installer.

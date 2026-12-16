@@ -1,0 +1,10 @@
+# relative checkout path<TAB>upstream URL<TAB>reference (verified SHA or branch)
+kernel-4.9	https://gitlab.com/l4t-community/kernel/l4t-kernel-4.9.git	fedora-dev
+nvidia	https://gitlab.com/l4t-community/kernel/switch-l4t-kernel-nvidia.git	linux-6.0.0
+nvgpu	https://gitlab.com/switchroot/kernel/l4t-kernel-nvgpu.git	linux-3.4.0-r32.5
+hardware/nvidia/platform/t210/nx	https://gitlab.com/l4t-community/kernel/switch-l4t-platform-t210-nx.git	linux-6.0.0
+hardware/nvidia/soc/t210	https://gitlab.com/switchroot/kernel/l4t-soc-t210.git	l4t/l4t-r32.5
+hardware/nvidia/soc/tegra	https://gitlab.com/switchroot/kernel/l4t-soc-tegra.git	l4t/l4t-r32.5
+hardware/nvidia/platform/tegra/common	https://gitlab.com/switchroot/kernel/l4t-platform-tegra-common.git	l4t/l4t-r32.5
+hardware/nvidia/platform/t210/common	https://gitlab.com/switchroot/kernel/l4t-platform-t210-common.git	l4t/l4t-r32.5
+tools/libufdt	https://android.googlesource.com/platform/system/libufdt	master
