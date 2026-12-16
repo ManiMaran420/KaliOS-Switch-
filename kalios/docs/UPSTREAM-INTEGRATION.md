@@ -62,3 +62,10 @@ The GitHub runner successfully built the signed Kali ARM64 userspace (Kali Rolli
 The next independent pipeline is **Compile L4S Mariko kernel**. It follows the audited L4S builder at revision `d2df54ddaf509ac6116556e89b988260c76755d0` (see https://gitlab.com/l4t-community/kernel/l4t-kernel-build-scripts). The L4S source references are in `config/l4s-sources.tsv`, with branch heads resolved into an exact source lock before compiling. The kernel target is the upstream Tegra Linux defconfig; CPU/GPU clocks are not modified.
 
 Outputs are the kernel uImage, combined DT image (including the T210B01 Mariko revision), matching modules, exact kernel release, build config, source revisions, and checksums. Board firmware is kept separate pending license review. Successful compile still requires a matched initramfs and bootstack, systemd 262 runtime feature validation and real hardware boot. It does not justify releasing a known-good installer.
+
+
+## Integrated experimental image workflow
+
+After a successful L4S compile, the integration workflow builds the signed Kali rootfs on a native ARM64 runner with static BusyBox, verifies the source-locked kernel artifacts, fetches and checks the original donor packages, and assembles the matched kernel/DTBs/modules plus a new early userspace. Built-in SD/MMC, ext4 and initrd support are enforced. The new initramfs mounts only an SD-card partition with label SWR-KALI and hands off to Kali systemd. It does not import donor resize/update scripts or module archives. Because systemd 262 has not been tested on this kernel, image creation is explicitly lab-only. A successful CI filesystem and archive check is not a hardware boot.
+
+The build runner tests the complete archive and saves the text-only report and Kali rootfs. Third-party firmware and bootloader binaries are fetched at local assembly time; redistribution rights have not been established. The kernel plus rootfs artifacts and the local assembler reproduce the candidate without publishing those donor assets.

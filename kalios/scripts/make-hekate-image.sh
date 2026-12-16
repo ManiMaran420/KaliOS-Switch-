@@ -30,4 +30,7 @@ out="$(mktemp -d "$repo/dist/kalios-hekate-EXPERIMENTAL.XXXXXXXX")"
 cp "$input/bsp-source.txt" "$out/"
 printf 'Unverified hardware build. Dedicated blank test microSD only.\nImage bytes: %s\nPartition label: SWR-KALI\n' "$size" > "$out/INSTALL-WARNING.txt"
 (cd "$out" && sha256sum kalios-switch-EXPERIMENTAL.7z bsp-source.txt INSTALL-WARNING.txt > SHA256SUMS)
+# The caller must be able to read the completed artifact after sudo exits.
+chmod 755 "$out"
+chmod 644 "$out"/{kalios-switch-EXPERIMENTAL.7z,bsp-source.txt,INSTALL-WARNING.txt,SHA256SUMS}
 echo "$out"
