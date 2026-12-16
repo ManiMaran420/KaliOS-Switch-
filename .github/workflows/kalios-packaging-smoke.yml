@@ -1,0 +1,63 @@
+name: Validate Hekate image packaging
+on:
+  push:
+    branches: [master]
+    paths:
+      - '.github/workflows/kalios-packaging-smoke.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  file-only:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Select successful rootfs build
+        id: rootfs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          id="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/kalios-build.yml/runs?branch=master&status=success&per_page=20" | jq -r '.workflow_runs[0].id')"
+          [[ "$id" =~ ^[0-9]+$ ]]
+          echo "run_id=$id" >> "$GITHUB_OUTPUT"
+      - uses: actions/download-artifact@v4
+        with:
+          name: kalios-arm64-base-ROOTFS-ONLY
+          path: ${{ runner.temp }}/rootfs-smoke
+          repository: ${{ github.repository }}
+          run-id: ${{ steps.rootfs.outputs.run_id }}
+          github-token: ${{ github.token }}
+      - name: Install packaging tools
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends kmod python3 rsync e2fsprogs p7zip-full
+      - name: Prepare verified reference BSP for file packaging test
+        run: |
+          bash kalios/scripts/fetch-bsp.sh
+          python3 kalios/scripts/prepare-upstream-bsp.py kalios/inputs/bsp-download kalios/inputs/bsp
+          python3 kalios/scripts/validate-bsp.py kalios/inputs/bsp
+      - name: Verify ext4 and split archive generation (reference kernel, not installable)
+        run: |
+          set -Eeuo pipefail
+          shopt -s nullglob
+          roots=("$RUNNER_TEMP"/rootfs-smoke/kalios-arm64-base-*)
+          [[ "${#roots[@]}" == 1 ]]
+          sudo env KALIOS_ACK_LEGACY_KERNEL=1 bash kalios/scripts/pack-bsp.sh "${roots[0]}" kalios/inputs/bsp
+          packed=(kalios/dist/kalios-switch-experimental.*)
+          [[ "${#packed[@]}" == 1 ]]
+          sudo bash kalios/scripts/make-hekate-image.sh "${packed[0]}"
+          images=(kalios/dist/kalios-hekate-EXPERIMENTAL.*)
+          [[ "${#images[@]}" == 1 ]]
+          (cd "${images[0]}" && sha256sum --strict -c SHA256SUMS && 7z t kalios-switch-EXPERIMENTAL.7z)
+          mkdir -p kalios/packaging-report
+          cp "${images[0]}"/{SHA256SUMS,INSTALL-WARNING.txt} kalios/packaging-report/
+          printf '%s\n' 'File-only packaging test used the reference donor kernel; it is not the final L4S candidate and is not distributed.' > kalios/packaging-report/STATUS.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: hekate-packaging-smoke-report
+          path: kalios/packaging-report/*.txt
+          if-no-files-found: warn
+          retention-days: 7
