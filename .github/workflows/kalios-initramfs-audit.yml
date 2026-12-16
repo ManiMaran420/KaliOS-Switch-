@@ -1,0 +1,64 @@
+name: Validate KaliOS SD initramfs
+on:
+  push:
+    branches: [master]
+    paths:
+      - '.github/workflows/kalios-initramfs-audit.yml'
+      - 'kalios/scripts/build-initramfs.sh'
+      - 'kalios/files/initramfs-init'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  ramdisk:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Select successful base rootfs build
+        id: rootfs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          id="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/kalios-build.yml/runs?branch=master&status=success&per_page=20" | jq -r '.workflow_runs[0].id')"
+          [[ "$id" =~ ^[0-9]+$ ]]
+          echo "run_id=$id" >> "$GITHUB_OUTPUT"
+      - uses: actions/download-artifact@v4
+        with:
+          name: kalios-arm64-base-ROOTFS-ONLY
+          path: ${{ runner.temp }}/rootfs-audit
+          repository: ${{ github.repository }}
+          run-id: ${{ steps.rootfs.outputs.run_id }}
+          github-token: ${{ github.token }}
+      - name: Install inspection tools and fetch verified donor data
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends cpio u-boot-tools binutils gzip
+          bash kalios/scripts/fetch-bsp.sh
+      - name: Build and verify early ramdisk
+        run: |
+          set -Eeuo pipefail
+          shopt -s nullglob
+          roots=("$RUNNER_TEMP"/rootfs-audit/kalios-arm64-base-*)
+          [[ "${#roots[@]}" == 1 ]]
+          donor=kalios/inputs/bsp-download/extracted/switch-bsp/opt/switchroot/bootstack/initramfs
+          mkdir -p kalios/ramdisk-audit
+          bash kalios/scripts/build-initramfs.sh "${roots[0]}" "$RUNNER_TEMP/initramfs" "$donor"
+          dumpimage -l "$RUNNER_TEMP/initramfs" > kalios/ramdisk-audit/header.txt
+          dumpimage -T ramdisk -p 0 -o "$RUNNER_TEMP/ramdisk.gz" "$RUNNER_TEMP/initramfs"
+          gzip -dc "$RUNNER_TEMP/ramdisk.gz" | cpio -it --quiet > kalios/ramdisk-audit/members.txt
+          for member in init bin/busybox lib/firmware/tegra21x_xusb_firmware lib/firmware/tegra210b01_xusb_firmware; do
+            grep -Fxq "$member" kalios/ramdisk-audit/members.txt || grep -Fxq "./$member" kalios/ramdisk-audit/members.txt
+          done
+          sha256sum "$RUNNER_TEMP/initramfs" > kalios/ramdisk-audit/SHA256SUMS.txt
+          printf '%s\n' 'Static ARM64 BusyBox, applets, U-Boot ramdisk and required early firmware verified; no actual hardware boot.' > kalios/ramdisk-audit/STATUS.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: sd-initramfs-audit-report
+          path: kalios/ramdisk-audit/*.txt
+          if-no-files-found: warn
+          retention-days: 7
