@@ -1,0 +1,72 @@
+name: Audit Hekate boot stack
+on:
+  push:
+    branches: [master]
+    paths:
+      - '.github/workflows/kalios-bootstack-audit.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  inspect:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install inspection utilities
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends u-boot-tools initramfs-tools-core file cpio zstd lz4
+      - name: Extract verified donor packages (data only)
+        run: bash kalios/scripts/fetch-bsp.sh
+      - name: Inspect formats and embedded module releases
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          bs=kalios/inputs/bsp-download/extracted/switch-bsp/opt/switchroot/bootstack
+          out=kalios/boot-audit
+          mkdir -p "$out"
+          work="$(mktemp -d)"
+          trap 'rm -rf "$work"' EXIT
+          for f in bl31.bin bl33.bin boot.scr uImage nx-plat.dtimg initramfs; do
+            test -s "$bs/$f"
+            file "$bs/$f"
+            sha256sum "$bs/$f"
+          done > "$out/bootstack-formats.txt"
+          dumpimage -l "$bs/uImage" > "$out/kernel-image-header.txt"
+          dumpimage -l "$bs/boot.scr" > "$out/boot-script-header.txt"
+          dumpimage -T script -p 0 -o "$work/boot.cmd" "$bs/boot.scr"
+          # Report root/boot configuration references, not donor boot script contents.
+          python3 - "$work/boot.cmd" > "$out/boot-script-references.txt" <<'PY'
+          import re, sys
+          from pathlib import Path
+          s = Path(sys.argv[1]).read_text(errors="replace")
+          patterns = {
+              "Root labels": r"SWR-[A-Za-z0-9_-]+",
+              "Filesystem identifiers": r"(?:root=|rootfstype=|PARTUUID=|UUID=|LABEL=)[^\s;\x00]*",
+              "Boot path variables": r"\b(?:boot_prefixes|bootargs|boot_targets|initrd|initramfs|uImage|nx-plat\.dtimg|rootdev|rootpart|devtype|devnum)\b",
+          }
+          for label, pattern in patterns.items():
+              print(label + ":")
+              for item in sorted(set(re.findall(pattern, s))):
+                  print("  " + item)
+          PY
+          initrd="$bs/initramfs"
+          if dumpimage -l "$initrd" > "$out/initramfs-image-header.txt" 2>/dev/null; then
+            dumpimage -T ramdisk -p 0 -o "$work/initramfs" "$initrd"
+            initrd="$work/initramfs"
+          fi
+          file "$initrd" >> "$out/bootstack-formats.txt"
+          lsinitramfs "$initrd" > "$out/initramfs-files.txt"
+          test -s "$out/initramfs-files.txt"
+          grep -E '(^|/)(lib/modules/[^/]+/?$|init$|scripts/local[^/]*$|etc/initramfs-tools/)' "$out/initramfs-files.txt" > "$out/initramfs-key-paths.txt" || true
+          printf '%s\n' 'Inventory only: the donor initramfs must not be assumed compatible with a newly compiled kernel.' > "$out/STATUS.txt"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: hekate-bootstack-audit
+          path: kalios/boot-audit/*.txt
+          retention-days: 7
+          if-no-files-found: warn
