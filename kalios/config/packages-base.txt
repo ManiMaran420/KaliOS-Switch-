@@ -1,0 +1,13 @@
+ca-certificates
+kali-archive-keyring
+systemd-sysv
+dbus
+sudo
+locales
+network-manager
+iproute2
+iputils-ping
+linux-base
+kmod
+less
+nano

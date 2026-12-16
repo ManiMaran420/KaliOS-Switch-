@@ -1,0 +1,67 @@
+name: KaliOS ARM64 build
+on:
+  push:
+    branches: [master]
+    paths:
+      - 'kalios/**'
+      - '.github/workflows/kalios-build.yml'
+  workflow_dispatch:
+    inputs:
+      profile:
+        type: choice
+        description: Userspace profile
+        default: base
+        options: [base, desktop]
+      audit_bsp:
+        type: boolean
+        description: Fetch pinned Switchroot BSP packages, inspect contents and attempt candidate layout validation (no binary upload)
+        default: true
+permissions:
+  contents: read
+concurrency:
+  group: kalios-arm64-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  userspace:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash kalios/tests/check.sh
+      - run: sudo bash kalios/scripts/install-deps.sh
+      - name: Build native ARM64 userspace
+        env:
+          PROFILE: ${{ inputs.profile || 'base' }}
+        run: sudo bash kalios/scripts/build-rootfs.sh "$PROFILE"
+      - name: Verify artifact
+        run: |
+          for artifact in kalios/dist/kalios-arm64-*; do
+            (cd "$artifact" && sha256sum --strict -c SHA256SUMS)
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kalios-arm64-${{ inputs.profile || 'base' }}-ROOTFS-ONLY
+          path: kalios/dist/kalios-arm64-*/**
+          if-no-files-found: error
+          retention-days: 7
+  bsp-audit:
+    if: github.event_name == 'push' || inputs.audit_bsp
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch and inventory pinned upstream packages
+        run: bash kalios/scripts/fetch-bsp.sh
+      - name: Attempt candidate BSP preparation
+        run: |
+          python3 kalios/scripts/prepare-upstream-bsp.py kalios/inputs/bsp-download kalios/inputs/bsp
+          python3 kalios/scripts/validate-bsp.py kalios/inputs/bsp
+          cp kalios/inputs/bsp/source.txt kalios/inputs/bsp-download/candidate-source.txt
+      - name: Upload text-only package audit
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: switchroot-bsp-inventory
+          path: kalios/inputs/bsp-download/*.txt
+          if-no-files-found: warn
+          retention-days: 7

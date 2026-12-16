@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+# Physical console setup only. No default credentials or remote access.
+set -Eeuo pipefail
+state=/var/lib/kalios
+install -d -m 700 "$state"
+# Offline provisioning is also supported. Never create an extra account if an
+# existing regular user has already been provisioned.
+if [[ ! -s "$state/pending-user" ]]; then
+  while IFS=: read -r user _ uid _; do
+    if (( uid >= 1000 && uid < 60000 )); then
+      hash="$(getent shadow "$user" | cut -d: -f2)"
+      if [[ -n "$hash" && "$hash" != '!'* && "$hash" != '*'* ]]; then
+        touch "$state/user-provisioned"
+        exit 0
+      fi
+    fi
+  done < /etc/passwd
+fi
+printf '\nKaliOS Switch — local first boot\nSet up an account using the physical console.\n'
+if [[ -s "$state/pending-user" ]]; then
+  username="$(cat "$state/pending-user")"
+  [[ "$username" =~ ^[a-z][a-z0-9_-]{0,30}$ ]]
+else
+  while true; do
+    read -r -p 'New local username: ' username
+    if [[ "$username" =~ ^[a-z][a-z0-9_-]{0,30}$ ]] && ! getent passwd "$username" >/dev/null; then break; fi
+    echo 'Use a new Linux username with 1–31 lowercase letters, digits, hyphens or underscores.'
+  done
+  printf '%s\n' "$username" > "$state/pending-user"
+fi
+getent passwd "$username" >/dev/null || useradd --create-home --shell /bin/bash --groups sudo "$username"
+until passwd "$username"; do echo 'Password not set. Please try again.'; done
+passwd -l root
+touch "$state/user-provisioned"
+rm -f "$state/pending-user"
+printf 'Account configured. Sign in with %s on the console.\n' "$username"

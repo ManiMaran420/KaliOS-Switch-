@@ -1,0 +1,19 @@
+[Unit]
+Description=KaliOS Switch local first-boot account setup
+ConditionPathExists=!/var/lib/kalios/user-provisioned
+After=local-fs.target
+Before=getty@tty1.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/kalios-firstboot
+StandardInput=tty-force
+StandardOutput=tty
+StandardError=tty
+TTYPath=/dev/tty1
+TTYReset=yes
+TTYVHangup=yes
+TimeoutStartSec=0
+
+[Install]
+WantedBy=multi-user.target

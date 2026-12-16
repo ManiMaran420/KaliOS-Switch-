@@ -1,0 +1,14 @@
+name: KaliOS source validation
+on:
+  push:
+    paths: ['kalios/**', '.github/workflows/kalios-check.yml']
+  pull_request:
+    paths: ['kalios/**', '.github/workflows/kalios-check.yml']
+permissions:
+  contents: read
+jobs:
+  checks:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash kalios/tests/check.sh

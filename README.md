@@ -1,3 +1,17 @@
+# KaliOS-Switch — Mariko / Hekate
+
+Native Kali ARM64 development fork. The new, independent build pipeline lives in [`kalios/`](kalios/README.md).
+
+- [Kali build instructions](kalios/README.md)
+- [Switchroot BSP audit and integration](kalios/docs/UPSTREAM-INTEGRATION.md)
+- [Hardware test and installation procedure](kalios/docs/INSTALL.md)
+- [Roadmap](kalios/docs/ROADMAP.md)
+- [Automated ARM64 build](../../actions/workflows/kalios-build.yml)
+
+**Development status:** experimental. The Kali rootfs builder, pinned BSP extraction, Hekate configuration and local split-image tooling are implemented; successful CI and hardware boot remain to be verified. No eMMC/NAND flashing. The original Ubuntu build is retained below.
+
+---
+
 # l4t-image-buildscripts
  
 This repo contains the buildscripts used to create Switchroot L4T Ubuntu Noble and Jammy images.
