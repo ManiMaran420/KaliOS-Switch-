@@ -1,0 +1,35 @@
+name: Switchroot BSP validation
+on:
+  push:
+    branches: [master]
+    paths:
+      - '.github/workflows/kalios-bsp-check.yml'
+      - 'kalios/config/bsp-lock.tsv'
+      - 'kalios/scripts/prepare-upstream-bsp.py'
+      - 'kalios/scripts/fetch-bsp.sh'
+      - 'kalios/scripts/validate-bsp.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y kmod
+      - run: bash kalios/scripts/fetch-bsp.sh
+      - name: Validate candidate board support package
+        run: |
+          python3 kalios/scripts/prepare-upstream-bsp.py kalios/inputs/bsp-download kalios/inputs/bsp
+          python3 kalios/scripts/validate-bsp.py kalios/inputs/bsp
+          cp kalios/inputs/bsp/source.txt kalios/inputs/bsp-download/candidate-source.txt
+          cat kalios/inputs/bsp/kernel-release.txt
+          (cd kalios/inputs/bsp && sha256sum --strict -c SHA256SUMS > ../bsp-download/candidate-checksums.txt)
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: switchroot-bsp-inventory
+          path: kalios/inputs/bsp-download/*.txt
+          if-no-files-found: warn
+          retention-days: 7
