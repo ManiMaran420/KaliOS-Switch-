@@ -10,7 +10,7 @@ while IFS=$'\t' read -r name version sha path; do
   [[ "$name" == \#* || -z "$name" ]] && continue
   [[ "$name" =~ ^[a-z0-9-]+$ && "$sha" =~ ^[a-f0-9]{64}$ && "$path" == pool/noble/* && "$path" != *..* ]]
   file="$out/debs/$name.deb"
-  curl --fail --location --retry 3 --proto '=https' --tlsv1.2 -o "$file" "$base/$path"
+  curl --fail --location --retry 3 --proto '=https' --proto-redir '=https' --tlsv1.2 -o "$file" "$base/$path"
   printf '%s  %s\n' "$sha" "$file" | sha256sum --strict -c -
   [[ "$(dpkg-deb -f "$file" Package)" == "$name" ]]
   [[ "$(dpkg-deb -f "$file" Version)" == "$version" ]]

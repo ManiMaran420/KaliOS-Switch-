@@ -1,0 +1,3 @@
+# Security policy
+
+KaliOS Switch is an experimental device OS, not a certified secure distribution. Use only systems you own or are expressly authorized to test. Build in an isolated expendable VM, verify upstream source locks, Debian archive signatures, donor package hashes and firmware provenance. Do not redistribute proprietary donor files without permission. The root filesystem and BSP downloads require HTTPS including redirects. Preserve root locking and physical account creation; never include host credentials, SSH private keys, Wi-Fi configs or a user's home directory in build artifacts. No real-device boot or complete binary audit was performed. Report issues privately through GitHub if available.
