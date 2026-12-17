@@ -41,7 +41,7 @@ retry() {
 }
 
 key_fingerprint=827C8569F2518CC677FECA1AED65462EC8D5E4C5
-retry curl --fail --location --proto '=https' --tlsv1.2 --output "$work/archive-key.asc" https://archive.kali.org/archive-key.asc
+retry curl --fail --location --proto '=https' --proto-redir '=https' --tlsv1.2 --output "$work/archive-key.asc" https://archive.kali.org/archive-key.asc
 gpg --batch --homedir "$work/gnupg" --import "$work/archive-key.asc"
 gpg --batch --homedir "$work/gnupg" --with-colons --fingerprint "$key_fingerprint" | grep -Fxq "fpr:::::::::$key_fingerprint:"
 gpg --batch --homedir "$work/gnupg" --export "$key_fingerprint" > "$work/kali-keyring.gpg"
