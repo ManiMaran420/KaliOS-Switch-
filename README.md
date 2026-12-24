@@ -1,3 +1,19 @@
+<div align="center">
+  <img src="kalios/docs/branding/banner.svg" alt="VORTEX NX — Break the Boundaries." width="720">
+</div>
+
+# VORTEX NX
+
+**BREAK THE BOUNDARIES.**
+
+Independent experimental Kali ARM64 development for Nintendo Switch V2 (Mariko). Native Linux, SD-only and hardware validation first.
+
+**A fork of [theofficialgman/l4t-image-buildscripts](https://github.com/theofficialgman/l4t-image-buildscripts). Special thanks to theofficialgman, Switchroot, Linux4Switch, Kali Linux, OffSec, Hekate and every upstream contributor.**
+
+[Identity](kalios/docs/branding/BRAND.md) · [Architecture](kalios/docs/branding/ARCHITECTURE.md) · [Roadmap](kalios/docs/branding/ROADMAP.md) · [Contributing](kalios/docs/branding/CONTRIBUTING.md) · [Attribution](kalios/docs/branding/NOTICE.md)
+
+**Original project and upstream instructions follow unchanged.**
+
 # KaliOS-Switch — Mariko / Hekate
 
 Native Kali ARM64 development fork. The new, independent build pipeline lives in [`kalios/`](kalios/README.md).
