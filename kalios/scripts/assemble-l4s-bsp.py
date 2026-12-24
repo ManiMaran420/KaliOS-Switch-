@@ -17,6 +17,35 @@ def sha(p):
 def validate_sums(p):
     subprocess.run(["sha256sum", "--strict", "-c", "SHA256SUMS"], cwd=p, check=True)
 
+def merge_firmware(source, dest):
+    """Merge actual directories; keep identical overlaps and reject conflicting entries."""
+    if source.is_symlink() or not source.is_dir():
+        raise ValueError(f"invalid firmware directory: {source}")
+    if dest.is_symlink() or (dest.exists() and not dest.is_dir()):
+        raise ValueError(f"invalid firmware destination: {dest}")
+    dest.mkdir(exist_ok=True)
+    for entry in sorted(source.iterdir()):
+        target = dest / entry.name
+        present = target.exists() or target.is_symlink()
+        if entry.is_symlink():
+            link = entry.readlink()
+            if present:
+                if not target.is_symlink() or target.readlink() != link:
+                    raise ValueError(f"conflicting firmware entry: {target}")
+            else:
+                target.symlink_to(link)
+        elif entry.is_dir():
+            merge_firmware(entry, target)
+        elif entry.is_file():
+            if present:
+                if target.is_symlink() or not target.is_file() or sha(entry) != sha(target):
+                    raise ValueError(f"conflicting firmware entry: {target}")
+            else:
+                shutil.copy2(entry, target)
+        else:
+            raise ValueError(f"unsupported firmware entry: {entry}")
+
+
 def assemble(donor, kernel, initrd, output):
     if output.exists():
         raise ValueError("refusing existing BSP output")
@@ -46,8 +75,8 @@ def assemble(donor, kernel, initrd, output):
     if not (modules / release / "modules.dep").is_file():
         raise ValueError("missing exact-release module dependencies")
     firmware = donor / "overlay/usr/lib/firmware"
-    if firmware.is_dir():
-        shutil.copytree(firmware, overlay / "firmware", symlinks=True)
+    if firmware.exists() or firmware.is_symlink():
+        merge_firmware(firmware, overlay / "firmware")
     (output / "kernel-release.txt").write_text(release + "\n")
     (output / "source.txt").write_text(
         "KaliOS experimental L4S integration; no hardware boot attestation.\n"
