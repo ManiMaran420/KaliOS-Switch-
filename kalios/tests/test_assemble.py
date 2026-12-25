@@ -65,6 +65,41 @@ class AssembleTests(unittest.TestCase):
         self.assertTrue((self.out / "overlay/usr/lib/modules/4.9.140-new/modules.dep").exists())
         mod.validate_sums(self.out)
 
+    def add_kernel_firmware(self, content="firmware"):
+        firmware = self.base / "firmware"
+        firmware.mkdir()
+        (firmware / "fixture.bin").write_text(content)
+        (firmware / "kernel-only.bin").write_text("kernel firmware")
+        with tarfile.open(self.kernel / "modules.tar.gz", "w:gz") as t:
+            t.add(self.base / "modules", arcname="modules")
+            t.add(firmware, arcname="firmware")
+        sums(self.kernel)
+
+    def test_kernel_firmware_directory_merged(self):
+        self.add_kernel_firmware()
+        extra = self.donor / "overlay/usr/lib/firmware/donor-only.bin"
+        extra.write_text("donor firmware")
+        sums(self.donor)
+        mod.assemble(self.donor, self.kernel, self.initrd, self.out)
+        merged = self.out / "overlay/usr/lib/firmware"
+        self.assertEqual((merged / "fixture.bin").read_text(), "firmware")
+        self.assertEqual((merged / "kernel-only.bin").read_text(), "kernel firmware")
+        self.assertEqual((merged / "donor-only.bin").read_text(), "donor firmware")
+        mod.validate_sums(self.out)
+
+    def test_conflicting_firmware_rejected(self):
+        self.add_kernel_firmware("different contents")
+        with self.assertRaisesRegex(ValueError, "conflicting firmware entry"):
+            mod.assemble(self.donor, self.kernel, self.initrd, self.out)
+        self.assertEqual((self.out / "overlay/usr/lib/firmware/fixture.bin").read_text(), "different contents")
+
+    def test_firmware_destination_symlink_rejected(self):
+        source = self.donor / "overlay/usr/lib/firmware"
+        target = self.base / "target"
+        target.symlink_to(source, target_is_directory=True)
+        with self.assertRaisesRegex(ValueError, "invalid firmware destination"):
+            mod.merge_firmware(source, target)
+
     def test_missing_builtin_storage_rejected(self):
         (self.kernel / "kernel.config").write_text("CONFIG_MMC=m\n")
         sums(self.kernel)
