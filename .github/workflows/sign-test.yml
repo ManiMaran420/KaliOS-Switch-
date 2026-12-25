@@ -1,0 +1,73 @@
+name: Sign and verify TEST archives
+on:
+  push:
+    branches: [test]
+    paths: ['.github/workflows/sign-test.yml']
+  workflow_dispatch:
+permissions: {}
+jobs:
+  sign:
+    if: github.repository == 'ManiMaran420/Vortex-NX' && github.ref == 'refs/heads/test' && github.actor == 'ManiMaran420' && github.triggering_actor == 'ManiMaran420'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      actions: read
+      contents: read
+      id-token: write
+      attestations: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include: [{"run":"51640565523","artifact":"17790891485","sha":"7ad2bcd3f69ed5abc0219adb4475a9703c413616","workflow":".github/workflows/kalios-integrate.yml","event":"workflow_dispatch","file":"kalios-integration-rootfs-ONLY.zip","digest":"572bf5e8ad258ea507663226ae9c99bd72dbab0a975a092dfb9432a4cf7bd305"},{"run":"51640565523","artifact":"17790522467","sha":"7ad2bcd3f69ed5abc0219adb4475a9703c413616","workflow":".github/workflows/kalios-integrate.yml","event":"workflow_dispatch","file":"hekate-integration-report.zip","digest":"32e879e7c4b7c4cdc224c5cbd4dee84451b5ad23e0adc8910acfbcc01fb336ff"},{"run":"51639614738","artifact":"17790167166","sha":"2f1837f0836645ea3d714eb635dcc62c67a2c734","workflow":".github/workflows/kalios-kernel-build.yml","event":"workflow_dispatch","file":"kalios-l4s-kernel-build.zip","digest":"f42e016073383350b229129a1b49787cb6664aa96331d0a86f85fd87d33aa862"}]
+    env:
+      GH_TOKEN: ${{ github.token }}
+      BUILD: ${{ matrix.run }}
+      ART: ${{ matrix.artifact }}
+      FILE: ${{ matrix.file }}
+      HASH: ${{ matrix.digest }}
+      SOURCE: ${{ matrix.sha }}
+      FLOW: ${{ matrix.workflow }}
+      EVENT: ${{ matrix.event }}
+      TYPE: https://github.com/ManiMaran420/Vortex-NX/attestations/test-archive/v1
+    steps:
+      - name: Validate exact build and download unmodified archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          api="repos/$GITHUB_REPOSITORY/actions"
+          gh api "$api/runs/$BUILD" | jq -e '
+            .conclusion=="success" and .head_branch=="test" and
+            .head_repository.full_name==env.GITHUB_REPOSITORY and
+            .head_sha==env.SOURCE and .path==env.FLOW and .event==env.EVENT'
+          gh api "$api/artifacts/$ART" | jq -e '
+            (.expired==false) and (.workflow_run.id|tostring)==env.BUILD and
+            .digest==("sha256:"+env.HASH) and (.name+".zip")==env.FILE'
+          gh api "$api/artifacts/$ART/zip" > "$FILE"
+          printf '%s  %s\n' "$HASH" "$FILE" > SHA256SUMS
+          sha256sum --strict -c SHA256SUMS
+          jq -n '{channel:"test",hardwareApproved:false,repository:env.GITHUB_REPOSITORY,
+            source:env.SOURCE,workflow:env.FLOW,run:env.BUILD,artifact:env.ART,
+            signingCommit:env.GITHUB_SHA}' > predicate.json
+      - name: Sign TEST archive with GitHub OIDC
+        id: signature
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: ${{ matrix.file }}
+          predicate-type: ${{ env.TYPE }}
+          predicate-path: predicate.json
+      - name: Verify signature against this repository and TEST workflow
+        env:
+          BUNDLE: ${{ steps.signature.outputs.bundle-path }}
+        run: |
+          cp "$BUNDLE" signature.json
+          gh attestation verify "$FILE" --repo "$GITHUB_REPOSITORY" --bundle signature.json \
+            --predicate-type "$TYPE" --cert-identity "https://github.com/$GITHUB_WORKFLOW_REF"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: TEST-signature-${{ matrix.artifact }}
+          path: |
+            signature.json
+            predicate.json
+            SHA256SUMS
+          if-no-files-found: error
+          retention-days: 30
